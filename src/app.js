@@ -13,12 +13,11 @@ import {
 } from './integrity.js';
 
 /* =====================================================================
-   写り込み顔モザイク — ローカル写真プライバシー編集スタジオ
+   写り込み顔モザイク — ローカル顔プライバシー保護スタジオ
    - 画像は端末内でのみ処理（外部送信なし。CSP でも通信を遮断）
-   - 顔検出: face-api (SSD MobileNet v1) を同梱し、全体＋タイル分割で小さい顔まで検出
-   - ナンバープレート検出: 白・黄（軽）・緑（事業用）等をマルチスケール自動検出
+   - 顔検出: face-api (SSD MobileNet v1) を同梱し、全体＋タイル分割で人の顔だけを検出
    - 保護スタイル: モザイク / ぼかし / 塗りつぶし × 角丸 / 四角 / 楕円（プレビュー・書き出し完全一致）
-   - 安全側（fail-closed）設計: 適用できなかった場合はモザイクなし画像を書き出さず中断
+   - 安全側（fail-closed）設計: 適用できなかった場合は保護なしの画像を書き出さず中断
    ===================================================================== */
 
 // 他サイトの iframe 内では起動しない（src/guard.js が案内を表示する）
@@ -28,7 +27,7 @@ if (framed) throw new Error('framed');
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
-const APP_VERSION = '2.0.0';                // package.json・sw.js・CHANGELOG と一致させる
+const APP_VERSION = '3.0.0';                // package.json・sw.js・CHANGELOG と一致させる
 const MAX_FILE_BYTES = 100 * 1024 * 1024;   // 入力ファイルの上限
 const MAX_SOURCE_PIXELS = 120e6;            // デコード前に弾く上限（画像爆弾対策）
 const MAX_PIXELS = 16e6;                    // 処理用に縮小する上限（iOS Safari の canvas 上限対策）
@@ -46,12 +45,12 @@ const EXPORT_FORMATS = {
 };
 
 const TOOL_HINTS = {
-  toggle: '枠をタップで保護の ON/OFF 切替・手動枠をタップで位置やサイズ調整。ドラッグで画面移動できます。',
-  manual: '隠したい場所をドラッグで囲んで手動枠を追加します。既存の枠をタップすると選択・調整できます。'
+  toggle: '顔の枠をタップで保護の ON/OFF 切替・手動枠をタップで位置やサイズ調整。ドラッグで画面移動できます。',
+  manual: '検出されなかった顔をドラッグで囲んで手動枠を追加します。既存の枠をタップすると選択・調整できます。'
 };
 const TOOL_HINTS_SP = {
-  toggle: '枠タップで切替・ドラッグで移動／2本指で拡大',
-  manual: '隠したい場所をドラッグで囲んで手動枠を追加'
+  toggle: '顔タップで切替・ドラッグで移動／2本指で拡大',
+  manual: '隠したい顔をドラッグで囲んで手動枠を追加'
 };
 const HINT_ORIGINAL = '元の画像を表示中です（ドラッグで移動）。保存時は常に保護が適用されます。';
 const HINT_ORIGINAL_SP = '元画像を表示中（保存時は保護が適用されます）';
@@ -112,8 +111,8 @@ const el = {
   oMargin: $('#o-margin'),
   // 検出・統計
   oTotal: $('#o-total'),
-  statFace: $('#stat-face'),
-  statPlate: $('#stat-plate'),
+  statMasked: $('#stat-masked'),
+  statKept: $('#stat-kept'),
   oManual: $('#o-manual'),
   reset: $('#btn-reset'),
   keepAll: $('#btn-keep-all'),
@@ -124,11 +123,6 @@ const el = {
   faceDec: $('#btn-face-dec'),
   faceInc: $('#btn-face-inc'),
   faceReset: $('#btn-face-reset'),
-  plateSens: $('#r-plate-sens'),
-  oPlateSens: $('#o-plate-sens'),
-  plateDec: $('#btn-plate-dec'),
-  plateInc: $('#btn-plate-inc'),
-  plateReset: $('#btn-plate-reset'),
   // 確認モーダル
   modal: $('#modal'),
   mImg: $('#m-img'),
@@ -153,17 +147,17 @@ const S = {
   minS: 0.05,
   maxS: 16,
   regions: [],
-  faces: [],
-  raw: [],
+  faces: [],               // 自動検出された人の顔 { x, y, w, h, score, override, auto }
+  raw: [],                 // 下限スコアで収集した生の顔候補
   history: [],             // [{ undo, redo }]
   redoStack: [],           // [{ undo, redo }]
   overrideHistory: [],
   manual: [],              // 手動追加枠 { x, y, w, h, manual:true, auto:'mosaic' }
-  selectedManual: null,    // 選択中の手動枠オブジェクト参照
+  selectedManual: null,
   exporting: false,
   settingsOpen: false,
-  activeTab: 'style',      // 'style' | 'detect'
-  tool: 'toggle',          // 'toggle' | 'manual'
+  activeTab: 'style',
+  tool: 'toggle',
   showOriginal: false,
   showOverlay: true,
   exportFormat: 'jpeg-high',
@@ -175,10 +169,9 @@ const S = {
     fillTone: 'auto',      // 'auto' | 'dark' | 'silver'
     margin: 1.6,
     detail: 'standard',
-    faceSens: G.DEFAULT_SENSITIVITY,
-    plateSens: G.DEFAULT_SENSITIVITY
+    faceSens: G.DEFAULT_SENSITIVITY
   },
-  detect: { state: 'idle', progress: 0, run: 0, faceFetched: false, plateFetched: false },
+  detect: { state: 'idle', progress: 0, run: 0, faceFetched: false },
   cssW: 0,
   cssH: 0,
   dpr: 1,
@@ -342,7 +335,6 @@ async function loadFile(file) {
     S.redoStack = [];
     S.overrideHistory = [];
     S.detect.faceFetched = false;
-    S.detect.plateFetched = false;
     S.drawing = null;
     S.gesture = null;
     S.pointers.clear();
@@ -361,7 +353,7 @@ async function loadFile(file) {
     updateUI();
     if (!S.seenZoomTip) {
       S.seenZoomTip = true;
-      toast('枠をタップして ON/OFF 切替・ドラッグで移動できます', 3600);
+      toast('顔の枠をタップして ON/OFF 切替・ドラッグで移動できます', 3600);
     }
     runDetection();
   } catch (e) {
@@ -374,7 +366,7 @@ async function loadFile(file) {
   }
 }
 
-/* ---------- 顔検出エンジン ---------- */
+/* ---------- 顔検出エンジン（人間の顔専用：SSD MobileNet v1） ---------- */
 const engine = { ready: false, loading: null, backend: '' };
 
 function loadScript(src, integrity) {
@@ -449,28 +441,6 @@ function cancelDetection() {
   if (S.detect.state === 'running' || S.detect.state === 'loading') S.detect.state = 'idle';
 }
 
-function detectPlatesFromImage(img, work, wctx, detail) {
-  const maxSide = detail === 'high' ? 1800 : 1280;
-  const pk = Math.min(1, maxSide / Math.max(img.W, img.H));
-  const pw = Math.max(1, Math.round(img.W * pk)), ph = Math.max(1, Math.round(img.H * pk));
-  work.width = pw;
-  work.height = ph;
-  wctx.imageSmoothingQuality = 'high';
-  wctx.drawImage(img.source, 0, 0, img.W, img.H, 0, 0, pw, ph);
-  const found = G.detectPlates(wctx.getImageData(0, 0, pw, ph), {
-    minScore: G.RAW_MIN_PLATE_SCORE,
-    maxScaleLevels: detail === 'high' ? 4 : 3
-  });
-  return found.map((p) => ({
-    x: Math.round(p.x / pk),
-    y: Math.round(p.y / pk),
-    w: Math.round(p.w / pk),
-    h: Math.round(p.h / pk),
-    score: p.score,
-    kind: 'plate'
-  }));
-}
-
 async function runDetection({ resetRaw = true } = {}) {
   const img = S.img;
   if (!img) return;
@@ -480,43 +450,19 @@ async function runDetection({ resetRaw = true } = {}) {
   if (resetRaw) {
     S.raw = [];
     S.detect.faceFetched = false;
-    S.detect.plateFetched = false;
   }
 
-  const wantPlate = S.params.plateSens > 0 && (resetRaw || !S.detect.plateFetched);
   const wantFace = S.params.faceSens > 0 && (resetRaw || !S.detect.faceFetched);
-
-  if (!wantPlate && !wantFace) {
+  if (!wantFace) {
     S.detect.state = 'done';
     S.detect.progress = 1;
     applyDetections(prevFaces);
     return;
   }
 
-  S.detect.state = wantFace ? 'loading' : 'running';
+  S.detect.state = 'loading';
   S.detect.progress = 0;
   updateUI();
-
-  const work = document.createElement('canvas');
-  const wctx = work.getContext('2d', { willReadFrequently: true });
-
-  if (wantPlate) {
-    try {
-      S.raw = S.raw.filter((b) => b.kind !== 'plate');
-      for (const p of detectPlatesFromImage(img, work, wctx, S.params.detail)) S.raw.push(p);
-      S.detect.plateFetched = true;
-      applyDetections(prevFaces);
-    } catch (e) { console.warn('plate detect failed', e); }
-    await tick();
-    if (!alive()) return;
-  }
-
-  if (!wantFace) {
-    S.detect.state = 'done';
-    S.detect.progress = 1;
-    updateUI();
-    return;
-  }
 
   try {
     await ensureEngine();
@@ -527,7 +473,7 @@ async function runDetection({ resetRaw = true } = {}) {
     updateUI();
     toast(
       e instanceof IntegrityError
-        ? '検出に使うファイルが壊れているか、差し替えられています。ページを再読み込みしてください。'
+        ? '顔検出に使うファイルが壊れているか、差し替えられています。ページを再読み込みしてください。'
         : '顔検出エンジンを読み込めませんでした。通信状況を確認し、「再検出」をお試しください。',
       7000
     );
@@ -535,7 +481,9 @@ async function runDetection({ resetRaw = true } = {}) {
   }
   if (!alive()) return;
 
-  S.raw = S.raw.filter((b) => b.kind === 'plate');
+  S.raw = [];
+  const work = document.createElement('canvas');
+  const wctx = work.getContext('2d', { willReadFrequently: true });
   const levels = detectionLevels(img.W, img.H, S.params.detail);
   const total = levels.reduce((a, l) => a + (l.tiles ? l.tiles.length : 1), 0);
   let done = 0;
@@ -555,7 +503,7 @@ async function runDetection({ resetRaw = true } = {}) {
         const found = await detectCanvas(work);
         if (!alive()) return;
         for (const d of found) {
-          const b = { x: t.x + d.x / t.k, y: t.y + d.y / t.k, w: d.w / t.k, h: d.h / t.k, score: d.score, kind: 'face' };
+          const b = { x: t.x + d.x / t.k, y: t.y + d.y / t.k, w: d.w / t.k, h: d.h / t.k, score: d.score };
           if (b.w < 10 || b.h < 10 || b.w / b.h > 2.2 || b.h / b.w > 2.2) continue;
           if (lv.kind === 'tiles' && G.touchesInnerEdge(b, t, img.W, img.H)) continue;
           S.raw.push(b);
@@ -581,32 +529,23 @@ async function runDetection({ resetRaw = true } = {}) {
   updateUI();
   if (S.params.detail === 'standard' && Math.max(img.W, img.H) >= 2400 && !S.seenDetailTip) {
     S.seenDetailTip = true;
-    toast('遠くの小さな対象は「自動検出」→「高精度」にすると見つかりやすくなります。', 5000);
+    toast('遠くの小さな顔は「顔検出」→「高精度」にすると見つかりやすくなります。', 5000);
   }
 }
 
 function applyDetections(prevFaces = S.faces) {
-  const { faces: rawFaces, plates: rawPlates } = G.filterRawDetections(S.raw, {
-    faceSensitivity: S.params.faceSens,
-    plateSensitivity: S.params.plateSens
-  });
-  const faces = G.mergeBoxes(rawFaces).map((b) => ({
-    x: b.x, y: b.y, w: b.w, h: b.h, score: b.score, kind: 'face', override: null, auto: 'mosaic'
+  const rawFaces = G.filterRawFaces(S.raw, S.params.faceSens);
+  const nextFaces = G.mergeBoxes(rawFaces).map((b) => ({
+    x: b.x, y: b.y, w: b.w, h: b.h, score: b.score, override: null, auto: 'mosaic'
   }));
-  const plates = G.mergeBoxes(rawPlates, { iouThr: 0.3, containThr: 0.6 })
-    .filter((p) => !faces.some((f) => G.iou(p, f) > 0.15 || G.containment(p, f) > 0.25))
-    .map((b) => ({
-      x: b.x, y: b.y, w: b.w, h: b.h, score: b.score, kind: 'plate', override: null, auto: 'mosaic'
-    }));
-  const nextFaces = [...faces, ...plates];
 
   if (prevFaces.length) {
     const cacheMap = new Map();
     for (const pf of prevFaces) {
-      if (pf._ck) cacheMap.set(`${pf.kind}|${pf.x}|${pf.y}|${pf.w}|${pf.h}`, pf);
+      if (pf._ck) cacheMap.set(`${pf.x}|${pf.y}|${pf.w}|${pf.h}`, pf);
     }
     for (const nf of nextFaces) {
-      const hit = cacheMap.get(`${nf.kind}|${nf.x}|${nf.y}|${nf.w}|${nf.h}`);
+      const hit = cacheMap.get(`${nf.x}|${nf.y}|${nf.w}|${nf.h}`);
       if (hit) { nf._ck = hit._ck; nf._effect = hit._effect; }
     }
   }
@@ -648,7 +587,6 @@ function render() {
   const { source, preview, W, H } = S.img;
   const { s, tx, ty } = S.view;
 
-  // 写真の繊細なドロップシャドウ（マット上で写真が際立つ）
   ctx.save();
   ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
   ctx.shadowBlur = 22;
@@ -664,13 +602,11 @@ function render() {
 
   if (S.showOriginal) return;
 
-  // 保護エフェクトの描画（プレビューと書き出しで完全一致）
   for (const f of mosaicTargets()) {
     const redaction = M.getRedaction(f, S.img, S.params);
     if (redaction) M.drawRedaction(ctx, redaction, s, tx, ty);
   }
 
-  // 枠オーバーレイ（枠表示 OFF 時はクリーンな完成イメージを表示）
   if (!S.showOverlay && !S.drawing && !S.selectedManual) return;
 
   const keep = cssVar('--keep') || '#15803d';
@@ -682,7 +618,6 @@ function render() {
     for (const f of S.faces) {
       const k = f.auto === 'keep';
       const fx = f.x * s + tx, fy = f.y * s + ty, fw = f.w * s, fh = f.h * s;
-      // 外側微細白縁取りで暗い写真でもくっきり視認
       ctx.lineWidth = k ? 4 : 3.5;
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
       ctx.setLineDash(k ? [] : [6, 4]);
@@ -708,7 +643,6 @@ function render() {
       }
     }
 
-    // 手動枠
     for (const m of S.manual) {
       const selected = m === S.selectedManual;
       const mx = m.x * s + tx, my = m.y * s + ty, mw = m.w * s, mh = m.h * s;
@@ -722,7 +656,6 @@ function render() {
     }
   }
 
-  // 選択中の手動枠のハンドル＆削除バッジ（枠表示 OFF でも選択中は操作可能）
   if (S.selectedManual && S.manual.includes(S.selectedManual)) {
     const m = S.selectedManual;
     const x0 = m.x * s + tx, y0 = m.y * s + ty;
@@ -734,7 +667,6 @@ function render() {
       ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
     }
 
-    // 4隅のリサイズハンドル
     for (const [cx, cy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = accent;
@@ -745,7 +677,6 @@ function render() {
       ctx.stroke();
     }
 
-    // 右上外側の削除ボタン (×)
     const delX = x1 + 18, delY = y0 - 18;
     ctx.fillStyle = mos;
     ctx.strokeStyle = '#ffffff';
@@ -764,7 +695,6 @@ function render() {
     ctx.stroke();
   }
 
-  // 新規手動枠のドラッグ中プレビュー
   const d = S.drawing;
   if (d && d.type === 'manual' && d.pts.length > 1) {
     const a = d.pts[0], b = d.pts[d.pts.length - 1];
@@ -784,7 +714,7 @@ function render() {
 
 /* ---------- ビュー（拡大・移動） ---------- */
 function syncZoomLabel() {
-  if (!S.img || !S.fitScale) { el.zFit.textContent = '100%'; return; }
+  if (!S.img || !S.fitScale) { el.zFit.textContent = '全体'; return; }
   const pct = Math.round((S.view.s / S.fitScale) * 100);
   el.zFit.textContent = S.fitted ? '全体' : `${pct}%`;
 }
@@ -889,7 +819,6 @@ el.cv.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // 選択中の手動枠があれば、削除ボタン・四隅リサイズ・内部移動を最優先で処理
   if (S.selectedManual && S.manual.includes(S.selectedManual)) {
     const handle = G.hitManualHandle(S.selectedManual, p, S.view, e.pointerType === 'touch' ? 24 : 16);
     if (handle === 'delete') {
@@ -926,7 +855,6 @@ el.cv.addEventListener('pointerdown', (e) => {
 
 el.cv.addEventListener('pointermove', (e) => {
   const p = local(e);
-  // ホバー時のカーソル更新（マウス操作の精度向上）
   if (!S.pointers.has(e.pointerId)) {
     if (S.img && S.selectedManual && !S.showOriginal && e.pointerType === 'mouse') {
       updateCursor(G.hitManualHandle(S.selectedManual, p, S.view, 14));
@@ -1084,14 +1012,14 @@ el.cv.addEventListener('wheel', (e) => {
   zoomBy(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)), p.x, p.y);
 }, { passive: false });
 
-/* ---------- 顔・ナンバー・手動枠のタップ操作 ---------- */
+/* ---------- 顔・手動枠のタップ操作 ---------- */
 function recordOverride(box, ov) {
   const idx = G.findMatchingBoxIndex(S.overrideHistory, box);
   if (ov == null) {
     if (idx >= 0) S.overrideHistory.splice(idx, 1);
     return;
   }
-  const entry = { x: box.x, y: box.y, w: box.w, h: box.h, kind: box.kind || 'face', override: ov };
+  const entry = { x: box.x, y: box.y, w: box.w, h: box.h, override: ov };
   if (idx >= 0) S.overrideHistory[idx] = entry;
   else {
     S.overrideHistory.push(entry);
@@ -1112,11 +1040,7 @@ function handleTapAt(pt) {
 
   if (mi >= 0 && (fi < 0 || S.manual[mi].w * S.manual[mi].h <= S.faces[fi].w * S.faces[fi].h)) {
     const target = S.manual[mi];
-    if (S.selectedManual === target) {
-      selectManualBox(null);
-    } else {
-      selectManualBox(target);
-    }
+    selectManualBox(S.selectedManual === target ? null : target);
     return;
   }
 
@@ -1129,18 +1053,18 @@ function handleTapAt(pt) {
     const f = S.faces[fi];
     const prev = f.override;
     const next = isMosaic(f) ? 'keep' : 'mosaic';
-    const snap = { x: f.x, y: f.y, w: f.w, h: f.h, kind: f.kind || 'face' };
+    const snap = { x: f.x, y: f.y, w: f.w, h: f.h };
     setBoxOverride(snap, next);
     pushHistory(
       () => setBoxOverride(snap, prev),
       () => setBoxOverride(snap, next)
     );
-    toast(next === 'keep' ? '保護を解除しました（再タップで戻せます）' : '保護を適用しました', 2000);
+    toast(next === 'keep' ? 'モザイクを解除しました（再タップで戻せます）' : 'モザイクを適用しました', 2000);
     return;
   }
 
   if (!S.faces.length && !S.manual.length) {
-    toast('検出された対象がありません。「手動追加」で隠したい箇所を囲めます。');
+    toast('検出された顔がありません。「手動追加」で隠したい顔を囲めます。');
   }
 }
 
@@ -1168,7 +1092,7 @@ function finishManual(d, endP) {
       handleTapAt(pt);
       return;
     }
-    toast('隠したい箇所をドラッグで囲んでください。');
+    toast('隠したい顔をドラッグで囲んでください。');
     requestRender();
     return;
   }
@@ -1220,7 +1144,7 @@ function batchOverrideAll(mode) {
   if (!targetKeep && !S.faces.some((f) => !isMosaic(f)) && !S.overrideHistory.some((o) => o.override === 'keep')) return;
 
   const prevHistory = S.overrideHistory.map((o) => ({ ...o }));
-  const prevFaceOverrides = S.faces.map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h, kind: f.kind || 'face', ov: f.override }));
+  const prevFaceOverrides = S.faces.map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h, ov: f.override }));
   const prevRegions = S.regions.slice();
 
   const applyBatch = () => {
@@ -1251,7 +1175,7 @@ function batchOverrideAll(mode) {
 
   applyBatch();
   pushHistory(restoreBatch, applyBatch);
-  toast(targetKeep ? '検出された枠の保護をすべて解除しました' : '検出された枠をすべて保護状態に戻しました');
+  toast(targetKeep ? '検出された全員のモザイクを解除しました' : '検出された全員をモザイク保護に戻しました');
 }
 
 const refresh = () => { updateUI(); requestRender(); };
@@ -1315,10 +1239,7 @@ function updateUI() {
   const n = S.faces.length;
   const m = mosaicFaces().length;
   const kept = n - m;
-  const nPlates = S.faces.filter((f) => f.kind === 'plate').length;
-  const nFaces = n - nPlates;
   const faceOff = S.params.faceSens === 0;
-  const plateOff = S.params.plateSens === 0;
   const st = S.detect.state;
 
   el.undo.disabled = !S.history.length;
@@ -1328,13 +1249,13 @@ function updateUI() {
   el.btnOriginalMobile.disabled = !has;
   el.btnOverlay.disabled = !has;
   el.btnOverlayMobile.disabled = !has;
-  el.redetect.disabled = !has || st === 'loading' || st === 'running' || (faceOff && plateOff);
+  el.redetect.disabled = !has || st === 'loading' || st === 'running' || faceOff;
   el.reset.disabled = !has || (kept === 0 && !S.regions.length && !S.overrideHistory.some((o) => o.override === 'keep'));
   el.keepAll.disabled = !has || m === 0;
   el.clearManual.disabled = !has || !S.manual.length;
 
-  el.statFace.textContent = faceOff ? 'OFF' : String(nFaces);
-  el.statPlate.textContent = plateOff ? 'OFF' : String(nPlates);
+  el.statMasked.textContent = faceOff ? 'OFF' : String(m);
+  el.statKept.textContent = faceOff ? '—' : String(kept);
   el.oManual.textContent = String(S.manual.length);
   const totalProtected = m + S.manual.length;
   el.oTotal.textContent = has ? `保護中 ${totalProtected}件` : '未読込';
@@ -1345,21 +1266,19 @@ function updateUI() {
   if (!has) { setChip(''); return; }
   if (S.showOriginal) { setChip('元画像を表示中（保存時は保護が適用されます）', true); return; }
   if (st === 'running') {
-    setChip(`自動検出中… ${Math.round(S.detect.progress * 100)}%（検出 ${n}件）`, false, S.detect.progress);
+    setChip(`顔を自動検出中… ${Math.round(S.detect.progress * 100)}%（検出 ${n}人）`, false, S.detect.progress);
   } else if (st === 'loading') {
-    setChip('顔検出モデルを準備中…（初回のみ数秒）' + (nPlates ? ` · ナンバー ${nPlates}件` : ''), false);
+    setChip('顔検出モデルを準備中…（初回のみ数秒）', false);
   } else if (st === 'error') {
-    setChip('顔検出に失敗しました（自動検出タブから再検出できます）', true);
-  } else if (faceOff && plateOff && !S.manual.length) {
-    setChip('自動検出が両方 OFF です（感度調整または手動追加できます）', true);
+    setChip('顔検出に失敗しました（顔検出タブから再検出できます）', true);
+  } else if (faceOff && !S.manual.length) {
+    setChip('自動顔検出が OFF です（感度調整または手動追加できます）', true);
   } else if (n || S.manual.length) {
-    const parts = [];
-    if (!faceOff && (nFaces > 0 || nPlates === 0)) parts.push(`顔 ${nFaces}`);
-    if (!plateOff && nPlates > 0) parts.push(`ナンバー ${nPlates}`);
-    if (S.manual.length) parts.push(`手動 ${S.manual.length}`);
-    setChip(`${parts.join(' · ')} ｜ 保護 ${totalProtected}件` + (kept ? ` / 残す ${kept}件` : ''));
+    const manualPart = S.manual.length ? ` ＋ 手動 ${S.manual.length}件` : '';
+    const facePart = faceOff ? '顔検出 OFF' : `顔 ${n}人（保護 ${m} / 残す ${kept}）`;
+    setChip(`${facePart}${manualPart}`);
   } else {
-    setChip('対象は見つかりませんでした（感度調整または「手動追加」で囲めます）');
+    setChip('顔は見つかりませんでした（感度調整または「手動追加」で囲めます）');
   }
 }
 
@@ -1404,8 +1323,8 @@ async function onSave() {
     st !== 'done' &&
     !confirm(
       st === 'running'
-        ? '自動検出がまだ途中です。このまま保存すると、未検出の対象に保護がかかりません。続けますか？'
-        : '自動検出が完了していません。このまま保存すると、未検出の対象に保護がかかりません。続けますか？'
+        ? '顔の自動検出がまだ途中です。このまま保存すると、まだ見つかっていない顔に保護がかかりません。続けますか？'
+        : '顔の自動検出が完了していません。このまま保存すると、検出されていない顔に保護がかかりません。続けますか？'
     )
   ) return;
 
@@ -1487,10 +1406,10 @@ function showResult(blob, applied, fmt, origUrl) {
 
   const total = S.faces.length + S.manual.length;
   const incomplete = S.detect.state !== 'done';
-  let note = `保護を ${applied} 件に適用しました（自動検出 ${mosaicFaces().length} 件＋手動 ${S.manual.length} 件）。`;
+  let note = `保護を ${applied} 件に適用しました（自動検出 ${mosaicFaces().length} 人＋手動 ${S.manual.length} 件）。`;
   let warn = false;
-  if (incomplete) { note = `自動検出が完了していません。${note}`; warn = true; }
-  else if (total === 0) { note = '対象が検出されなかったため、保護は適用されていません。写真をよく確認してください。'; warn = true; }
+  if (incomplete) { note = `顔の自動検出が完了していません。${note}`; warn = true; }
+  else if (total === 0) { note = '顔が検出されなかったため、保護は適用されていません。写真をよく確認してください。'; warn = true; }
   el.mNote.textContent = note;
   el.mNote.classList.toggle('warn', warn);
   updateModalMeta(blob, fmt);
@@ -1562,10 +1481,10 @@ el.mCloseX.addEventListener('click', closeResult);
 el.modal.addEventListener('click', (e) => { if (e.target === el.modal) closeResult(); });
 window.addEventListener('pagehide', closeResult);
 
-/* ---------- 認識感度スライダー・スマホボトムシート ---------- */
+/* ---------- 顔認識感度スライダー・スマホボトムシート ---------- */
 function syncSensitivityUI() {
-  const f = S.params.faceSens, p = S.params.plateSens;
-  const fLbl = G.sensitivityLabel(f), pLbl = G.sensitivityLabel(p);
+  const f = S.params.faceSens;
+  const fLbl = G.sensitivityLabel(f);
   el.faceSens.value = String(f);
   el.faceSens.setAttribute('aria-valuetext', fLbl);
   el.oFaceSens.textContent = fLbl;
@@ -1573,48 +1492,22 @@ function syncSensitivityUI() {
   el.faceDec.disabled = f <= 0;
   el.faceInc.disabled = f >= 100;
   el.faceReset.disabled = f === G.DEFAULT_SENSITIVITY;
-
-  el.plateSens.value = String(p);
-  el.plateSens.setAttribute('aria-valuetext', pLbl);
-  el.oPlateSens.textContent = pLbl;
-  el.oPlateSens.classList.toggle('is-off', p === 0);
-  el.plateDec.disabled = p <= 0;
-  el.plateInc.disabled = p >= 100;
-  el.plateReset.disabled = p === G.DEFAULT_SENSITIVITY;
 }
 
-function applySensitivity(kind, rawValue) {
+function applySensitivity(rawValue) {
   const next = G.normalizeSensitivity(rawValue, G.DEFAULT_SENSITIVITY);
-  const prev = kind === 'face' ? S.params.faceSens : S.params.plateSens;
-  if (kind === 'face') S.params.faceSens = next;
-  else S.params.plateSens = next;
+  const prev = S.params.faceSens;
+  S.params.faceSens = next;
   syncSensitivityUI();
-  if (next === prev && (!S.img || (kind === 'face' ? S.detect.faceFetched : S.detect.plateFetched) || next === 0)) return;
+  if (next === prev && (!S.img || S.detect.faceFetched || next === 0)) return;
   if (!S.img) return;
 
-  if (kind === 'plate' && next > 0 && !S.detect.plateFetched) {
-    if (S.detect.state === 'loading' || S.detect.state === 'running') {
-      try {
-        const work = document.createElement('canvas');
-        const wctx = work.getContext('2d', { willReadFrequently: true });
-        S.raw = S.raw.filter((b) => b.kind !== 'plate');
-        for (const pl of detectPlatesFromImage(S.img, work, wctx, S.params.detail)) S.raw.push(pl);
-        S.detect.plateFetched = true;
-        applyDetections();
-      } catch (e) { console.warn('plate detect failed', e); }
-      return;
-    }
-    runDetection({ resetRaw: false });
-    return;
-  }
-
-  if (kind === 'face' && next > 0 && !S.detect.faceFetched) {
+  if (next > 0 && !S.detect.faceFetched) {
     if (S.detect.state !== 'loading' && S.detect.state !== 'running') {
       runDetection({ resetRaw: false });
       return;
     }
   }
-
   applyDetections();
 }
 
@@ -1642,15 +1535,10 @@ function setSettingsOpen(open, tab) {
 }
 
 /* ---------- 画面部品イベント ---------- */
-el.faceSens.addEventListener('input', (e) => applySensitivity('face', e.target.value));
-el.faceDec.addEventListener('click', () => applySensitivity('face', S.params.faceSens - 5));
-el.faceInc.addEventListener('click', () => applySensitivity('face', S.params.faceSens + 5));
-el.faceReset.addEventListener('click', () => applySensitivity('face', G.DEFAULT_SENSITIVITY));
-
-el.plateSens.addEventListener('input', (e) => applySensitivity('plate', e.target.value));
-el.plateDec.addEventListener('click', () => applySensitivity('plate', S.params.plateSens - 5));
-el.plateInc.addEventListener('click', () => applySensitivity('plate', S.params.plateSens + 5));
-el.plateReset.addEventListener('click', () => applySensitivity('plate', G.DEFAULT_SENSITIVITY));
+el.faceSens.addEventListener('input', (e) => applySensitivity(e.target.value));
+el.faceDec.addEventListener('click', () => applySensitivity(S.params.faceSens - 5));
+el.faceInc.addEventListener('click', () => applySensitivity(S.params.faceSens + 5));
+el.faceReset.addEventListener('click', () => applySensitivity(G.DEFAULT_SENSITIVITY));
 syncSensitivityUI();
 
 $$('[data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
@@ -1686,7 +1574,7 @@ $$('[data-detail]').forEach((b) => b.addEventListener('click', () => {
   S.params.detail = next;
   $$('[data-detail]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   if (S.img && changed) {
-    toast(next === 'high' ? '高精度で再探索しています…' : '標準設定で再探索しています…');
+    toast(next === 'high' ? '高精度で顔を再探索しています…' : '標準設定で顔を再探索しています…');
     runDetection();
   }
 }));

@@ -1,5 +1,5 @@
 // オフライン対応用 Service Worker。ファイルを更新したら VERSION を上げる。
-const VERSION = 'fm-2.0.0';
+const VERSION = 'fm-3.0.0';
 const CORE = [
   './',
   'index.html',

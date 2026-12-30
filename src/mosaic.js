@@ -1,7 +1,7 @@
 import * as G from './geometry.js';
 
 /* =====================================================================
-   プライバシー保護（モザイク・ぼかし・塗りつぶし）の統一描画エンジン
+   顔プライバシー保護（モザイク・ぼかし・塗りつぶし）の統一描画エンジン
    - プレビューと書き出しで完全に同一の描画データを使用し、見たままの結果を保証
    - ぼかしはブラウザ依存の ctx.filter を使わず、縮小＋3パス分離ボックスブラーで
      iOS Safari を含む全ブラウザで一貫した不可逆ぼかしを生成する
@@ -14,10 +14,8 @@ export const EFFECT_TYPES = ['mosaic', 'blur', 'fill'];
 export const SHAPE_TYPES = ['rounded', 'rect', 'ellipse'];
 export const FILL_TONES = ['auto', 'dark', 'silver'];
 
-/** 対象の種別（顔・ナンバー・手動）に応じた安全なクリップ形状を決定 */
+/** 対象（自動検出された顔・手動枠）に応じたクリップ形状を決定 */
 export function resolveShape(target, shape) {
-  // ナンバープレートや手動枠は四隅の文字が露出しないよう、楕円指定でも控えめな角丸または四角にする
-  if (target.kind === 'plate') return shape === 'rect' ? 'rect' : 'plate-rounded';
   if (target.manual) return shape === 'ellipse' ? 'ellipse' : shape === 'rect' ? 'rect' : 'manual-rounded';
   return shape === 'rect' ? 'rect' : shape === 'ellipse' ? 'ellipse' : 'rounded';
 }
@@ -29,7 +27,7 @@ function clipShapePath(c, x, y, w, h, shapeMode) {
   if (shapeMode === 'ellipse') {
     c.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
   } else {
-    const ratio = shapeMode === 'plate-rounded' ? 0.1 : shapeMode === 'manual-rounded' ? 0.12 : 0.22;
+    const ratio = shapeMode === 'manual-rounded' ? 0.12 : 0.22;
     const rad = Math.max(2, Math.min(w, h) * ratio);
     if (typeof c.roundRect === 'function') {
       c.roundRect(x, y, w, h, rad);
@@ -51,7 +49,7 @@ function clipShapePath(c, x, y, w, h, shapeMode) {
   return true;
 }
 
-/** 指定ターゲットの保護データ（モザイク格子／ぼかしパッチ／塗りつぶし色）を生成・キャッシュ */
+/** 指定の顔／手動枠の保護データ（モザイク格子／ぼかしパッチ／塗りつぶし色）を生成・キャッシュ */
 export function getRedaction(f, img, params) {
   const { W, H, source } = img;
   const effect = params.effect || 'mosaic';
@@ -61,11 +59,11 @@ export function getRedaction(f, img, params) {
   const fillTone = params.fillTone || 'auto';
   const margin = params.margin ?? 1.6;
 
-  const key = `${f.kind || 'f'}|${f.x}|${f.y}|${f.w}|${f.h}|${margin}|${effect}|${shape}|${cells}|${blurLevel}|${fillTone}`;
+  const key = `${f.manual ? 'm' : 'f'}|${f.x}|${f.y}|${f.w}|${f.h}|${margin}|${effect}|${shape}|${cells}|${blurLevel}|${fillTone}`;
   if (f._ck === key) return f._effect;
 
-  // 楕円形状は検出顔全体を100%内包するためわずかに広めに確保
-  const effectiveMargin = (!f.manual && f.kind !== 'plate' && shape === 'ellipse')
+  // 楕円形状は検出顔全体を確実に内包するためわずかに広めに確保
+  const effectiveMargin = (!f.manual && shape === 'ellipse')
     ? Math.min(2.35, margin * 1.08)
     : margin;
   const r = G.expandFace(f, effectiveMargin, W, H);
@@ -102,7 +100,6 @@ export function getRedaction(f, img, params) {
     scratch.width = scratch.height = 1;
     data = { effect: 'mosaic', shape, r, nx, ny, colors };
   } else if (effect === 'blur') {
-    // 縮小作業グリッドへ描画 → 3パス分離ボックスブラー → オフスクリーン canvas にキャッシュ
     const maxWork = 96;
     const scale = Math.min(1, maxWork / Math.max(r.w, r.h));
     const bw = Math.max(4, Math.round(r.w * scale));
@@ -125,7 +122,6 @@ export function getRedaction(f, img, params) {
     scratch.width = scratch.height = 1;
     data = { effect: 'blur', shape, r, patch };
   } else {
-    // 塗りつぶし：自動平均色／ダークグレー／ライトシルバー
     let color = '#2c323b';
     if (fillTone === 'silver') {
       color = '#cfd4dc';

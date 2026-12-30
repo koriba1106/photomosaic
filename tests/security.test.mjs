@@ -149,3 +149,10 @@ test('手動モザイク・書き出し: 件数上限・入力検証・安全側
   assert.ok(/el\.layout\.inert = on/.test(a), '処理中は編集操作をロック');
   assert.ok(/mosaic not applied/.test(a), '適用できなければ書き出しを中断（fail-closed）');
 });
+
+test('機能方針: 車のナンバー検出ロジックやUIが残っておらず、人の顔検出専用になっている', () => {
+  for (const f of ['index.html', 'src/app.js', 'src/geometry.js', 'src/mosaic.js']) {
+    const content = read(f);
+    assert.ok(!/detectPlates|plateSens|plateFetched|ナンバー/.test(content), `${f} にナンバー検出の記述が残っていない`);
+  }
+});
