@@ -5,192 +5,442 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#b85652">
-<meta name="description" content="写り込んだ顔や車のナンバーを自動でモザイクにし、残したい箇所はタップで簡単に切り替えられる、端末内で完結する写真ツール">
-<title>写り込み顔モザイク</title>
+<meta name="theme-color" content="#e5e9ee">
+<meta name="description" content="写り込んだ顔や車のナンバーを端末内で自動検出し、モザイク・ぼかし・塗りつぶしで美しく保護できる写真編集ツール。外部送信なし・EXIF自動除去。">
+<title>写り込み顔モザイク — ローカル写真プライバシー編集</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="顔モザイク">
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="app.css">
-<script src="guard.js"></script>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/base.css">
+<link rel="stylesheet" href="styles/studio.css">
+<script src="src/guard.js"></script>
 </head>
 <body>
 <div class="app" id="app">
-  <header>
-    <div class="brand">
-      <div class="mark" aria-hidden="true">▦</div>
-      <div>
-        <h1>写り込み顔モザイク</h1>
-        <p>検出した顔・車のナンバーに自動でモザイク。消したい枠はタップで切り替え</p>
+  <!-- トップスタジオバー（PC・スマホ共通で最適化） -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <img class="brand-icon" src="assets/icons/icon.svg" alt="" width="30" height="30">
+        <div class="brand-text">
+          <h1>写り込み顔モザイク</h1>
+          <span class="trust-pill" title="すべての解析と書き出しはこの端末内だけで完結します">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/><path d="M9.5 12.2l1.8 1.8 3.6-3.8"/></svg>
+            <span>端末内完結・送信なし</span>
+          </span>
+        </div>
+      </div>
+      <button type="button" id="btn-open-mobile" class="icon-btn mobile-img-btn" aria-label="別の写真を選ぶ" title="別の写真を選ぶ">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-6 6-2.5-2.5L3 19"/></svg>
+        <span>写真</span>
+      </button>
+    </div>
+
+    <!-- PC用 中央ツールバー -->
+    <div class="topbar-center desktop-only" role="toolbar" aria-label="編集モードと表示">
+      <div class="seg-group" role="group" aria-label="操作モード">
+        <button type="button" class="seg-btn" data-tool="toggle" aria-pressed="true" title="タップでモザイク ON/OFF、ドラッグで移動 (1)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8.5 12.5l2.5 2.5 4.8-5"/></svg>
+          <span>タップ切替</span>
+        </button>
+        <button type="button" class="seg-btn" data-tool="manual" aria-pressed="false" title="ドラッグで手動モザイク枠を追加 (2)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="12.5" height="12.5" rx="2" stroke-dasharray="3 2.4"/><path d="M18.5 13v7M15 16.5h7"/></svg>
+          <span>手動追加</span>
+        </button>
+      </div>
+      <span class="bar-divider" aria-hidden="true"></span>
+      <div class="seg-group" role="group" aria-label="プレビュー表示">
+        <button type="button" id="btn-overlay" class="seg-btn" aria-pressed="true" title="検出枠ガイドの表示切替 (H)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5" stroke-dasharray="3.5 2.5"/></svg>
+          <span>枠表示</span>
+        </button>
+        <button type="button" id="btn-original" class="seg-btn" aria-pressed="false" title="元画像と比較表示 (3 / B)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>元画像比較</span>
+        </button>
       </div>
     </div>
-    <div class="header-actions">
-      <button type="button" id="btn-open" class="subtle">写真を選ぶ</button>
-      <button type="button" id="btn-settings" class="subtle" aria-expanded="false" aria-controls="settings">設定</button>
+
+    <!-- 右側：履歴・開く・保存 -->
+    <div class="topbar-right">
+      <div class="history-group" role="group" aria-label="編集履歴">
+        <button type="button" id="undo" class="icon-btn" aria-label="元に戻す" title="元に戻す (Ctrl+Z)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+        </button>
+        <button type="button" id="redo" class="icon-btn" aria-label="やり直す" title="やり直す (Ctrl+Y)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+        </button>
+      </div>
+      <button type="button" id="btn-open" class="btn-secondary desktop-only" title="別の写真を開く (O)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M12 3v12"/><path d="M7.5 7.5L12 3l4.5 4.5"/></svg>
+        <span>写真を選ぶ</span>
+      </button>
+      <button type="button" id="save" class="btn-primary" title="仕上がりを確認して保存 (Ctrl+S)" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
+        <span class="save-label-pc">保存して確認</span>
+        <span class="save-label-sp">保存</span>
+      </button>
     </div>
   </header>
 
-  <p class="status error" id="boot-error" role="alert" hidden></p>
+  <p class="status error boot-banner" id="boot-error" role="alert" hidden></p>
 
-  <div class="guide-bar">
-    <div class="steps" aria-label="手順">
-      <span class="step is-active" id="step-1">① 写真を選ぶ</span>
-      <span class="step" id="step-2">② 消したい枠をタップ（全て隠すならそのまま③へ）</span>
-      <span class="step" id="step-3">③ 保存して確認</span>
-    </div>
-    <div class="legend" aria-label="枠の色">
-      <span class="legend-item"><i class="swatch mosaic" aria-hidden="true"></i>モザイクあり</span>
-      <span class="legend-item"><i class="swatch keep" aria-hidden="true"></i>モザイクなし（残す）</span>
-    </div>
-  </div>
+  <!-- 隠しファイル入力 -->
+  <input type="file" id="file" class="sr-only" accept="image/*">
 
-  <main class="layout">
-    <section class="panel editor" aria-labelledby="h-photo">
-      <div class="panel-head"><h2 id="h-photo">写真</h2></div>
+  <!-- メインスタジオワークスペース -->
+  <main class="layout" id="layout">
+    <!-- 左/中央：フォトキャンバスステージ -->
+    <section class="stage-wrap" aria-label="写真の編集画面">
+      <div class="stage" id="stage">
+        <canvas id="cv" aria-label="写真キャンバス"></canvas>
 
-      <label class="file-zone" id="file-zone">
-        <input type="file" id="file" accept="image/*">
-        <span>写真を選ぶ</span>
-        <small>タップして選択／ここへドラッグ＆ドロップ／貼り付け（Ctrl+V）</small>
-      </label>
-
-      <div class="preview" id="stage">
-        <canvas id="cv" aria-label="写真の編集画面"></canvas>
-        <div class="empty" id="empty">
-          <strong>まだ写真がありません</strong>
-          ここをタップして写真を選ぶと、写っている顔や車のナンバーを自動でモザイクにします。
+        <!-- 写真未選択時のスタジオドロップカード -->
+        <div class="empty-state" id="empty">
+          <div class="drop-card" id="file-zone" role="button" tabindex="0" aria-label="写真を選ぶ">
+            <div class="drop-emblem" aria-hidden="true">
+              <svg viewBox="0 0 48 48">
+                <rect x="6" y="10" width="36" height="28" rx="5"/>
+                <circle cx="17" cy="20" r="3.2"/>
+                <path d="M42 32l-9.5-9.5L20 35l-4.5-4.5L6 38"/>
+              </svg>
+            </div>
+            <h2>写真を選んで自動プライバシー保護</h2>
+            <p class="drop-lead">写り込んだ<strong>顔</strong>と<strong>車のナンバー</strong>を自動検出して保護します。<br>残したい対象はタップするだけで切り替えできます。</p>
+            <div class="drop-cta">
+              <span class="btn-primary fake-btn">写真を選ぶ</span>
+              <span class="drop-sub">ドラッグ＆ドロップ／貼り付け（Ctrl+V）対応</span>
+            </div>
+            <ol class="flow-steps" aria-label="使い方の手順">
+              <li><span>1</span>写真を選ぶ</li>
+              <li><span>2</span>タップで微調整</li>
+              <li><span>3</span>確認して保存</li>
+            </ol>
+            <div class="trust-grid">
+              <div class="trust-item">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <span>完全ローカル処理</span>
+              </div>
+              <div class="trust-item">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+                <span>EXIF・位置情報を自動除去</span>
+              </div>
+              <div class="trust-item">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.5-3.2 4-4.5 7-4.5s5.5 1.3 7 4.5"/></svg>
+                <span>顔＋ナンバー自動検出</span>
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="chip" id="chip" role="status" aria-live="polite" hidden></div>
-        <div class="zoom" id="zoom" hidden>
-          <button type="button" id="z-in" aria-label="拡大">＋</button>
-          <button type="button" id="z-out" aria-label="縮小">－</button>
-          <button type="button" id="z-fit" aria-label="全体表示">全体</button>
+
+        <!-- キャンバス上部のフローティングステータス＆凡例 -->
+        <div class="stage-top-hud">
+          <div class="chip" id="chip" role="status" aria-live="polite" hidden>
+            <span class="chip-dot" aria-hidden="true"></span>
+            <span id="chip-text"></span>
+            <progress class="chip-progress" id="chip-progress" max="100" value="0" hidden></progress>
+          </div>
+          <div class="legend-pill" id="legend" aria-label="枠の凡例" hidden>
+            <span class="legend-item"><i class="swatch mosaic" aria-hidden="true"></i>隠す</span>
+            <span class="legend-item"><i class="swatch keep" aria-hidden="true"></i>残す</span>
+          </div>
         </div>
+
+        <!-- 選択中の手動枠用フローティングバー -->
+        <div class="selection-bar" id="selection-bar" hidden>
+          <span class="selection-label">手動枠を選択中（四隅でサイズ変更・ドラッグで移動）</span>
+          <button type="button" id="btn-delete-selected" class="btn-danger-sm">削除</button>
+          <button type="button" id="btn-deselect" class="btn-ghost-sm">選択解除</button>
+        </div>
+
+        <!-- キャンバス下部のズーム＆比較HUD -->
+        <div class="stage-bottom-hud" id="canvas-hud" hidden>
+          <div class="hud-pill mobile-quick-view">
+            <button type="button" id="btn-overlay-mobile" class="hud-btn" aria-pressed="true" aria-label="枠の表示切替" title="枠の表示切替">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5" stroke-dasharray="3.5 2.5"/></svg>
+              <span>枠</span>
+            </button>
+            <span class="hud-sep" aria-hidden="true"></span>
+            <button type="button" id="btn-original-mobile" class="hud-btn" aria-pressed="false" aria-label="元画像と比較" title="元画像と比較">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>元画像</span>
+            </button>
+          </div>
+          <div class="hud-pill zoom-pill" id="zoom">
+            <button type="button" id="z-out" class="hud-icon" aria-label="縮小" title="縮小 (-)">−</button>
+            <button type="button" id="z-fit" class="hud-zoom-val" aria-label="全体表示に戻す" title="全体表示に戻す (0)">100%</button>
+            <button type="button" id="z-in" class="hud-icon" aria-label="拡大" title="拡大 (+)">＋</button>
+          </div>
+        </div>
+
         <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-        <div class="busy" id="busy" hidden><div><span class="spin" aria-hidden="true"></span><span id="busy-text">処理中…</span></div></div>
+        <div class="busy" id="busy" hidden>
+          <div class="busy-card">
+            <span class="spin" aria-hidden="true"></span>
+            <span id="busy-text">処理中…</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- PC用 ステージ下部のコンテキストガイドライン -->
+      <div class="stage-footer desktop-only">
+        <p class="stage-hint" id="hint-pc"></p>
+        <span class="stage-meta" id="info-pc"></span>
       </div>
     </section>
 
-    <section class="panel quickbar" aria-label="操作">
-      <div class="field">
-        <span class="field-title" id="t-tool">操作モード</span>
-        <div class="choice-row tool-row" role="group" aria-labelledby="t-tool">
-          <button type="button" data-tool="toggle" aria-pressed="true" aria-label="顔をタップしてモザイクを消す・戻す（ドラッグで画面移動）">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8.5 12.5l2.5 2.5 4.8-5"/></svg>
-            <span>モザイクを<br class="sp-br">消す／戻す</span>
-          </button>
-          <button type="button" data-tool="manual" aria-pressed="false" aria-label="検出されなかった顔を四角で囲んで、手動でモザイクを追加">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="12.5" height="12.5" rx="2" stroke-dasharray="3.2 2.6"/><path d="M18.5 13v7M15 16.5h7"/></svg>
-            <span>モザイクを<br class="sp-br">手動追加</span>
-          </button>
-          <button type="button" id="btn-original" aria-pressed="false" aria-label="全ての顔のモザイクを一時的に隠して元の画像を確認（もう一度押すとモザイク表示に戻る）" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-            <span>元画像を<br class="sp-br">見る</span>
-          </button>
+    <!-- 右インスペクター（PC：常設サイドパネル ／ スマホ：下部スライドシート） -->
+    <aside class="inspector" id="settings" aria-label="調整と検出設定">
+      <div class="sheet-handle" aria-hidden="true"><span></span></div>
+      <div class="inspector-head">
+        <div class="inspector-tabs" role="tablist" aria-label="設定カテゴリ">
+          <button type="button" class="tab-btn" role="tab" id="tab-style" data-tab="style" aria-selected="true" aria-controls="pane-style">仕上げ</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-detect" data-tab="detect" aria-selected="false" aria-controls="pane-detect">自動検出</button>
         </div>
-        <p class="hint" id="hint"></p>
+        <h2 class="inspector-title desktop-only">インスペクター</h2>
+        <button type="button" id="btn-settings-close" class="btn-primary btn-sm sheet-close-btn">完了</button>
       </div>
-      <div class="button-row quick-actions">
-        <button type="button" id="undo" disabled>戻す</button>
-        <button type="button" id="btn-quick-settings" class="secondary mobile-only-btn" aria-expanded="false" aria-controls="settings">認識・設定</button>
-        <button type="button" id="save" class="primary" disabled>保存して確認</button>
-      </div>
-    </section>
 
-    <aside class="panel settings" id="settings" aria-labelledby="h-settings">
-      <div class="panel-head">
-        <h2 id="h-settings">設定</h2>
-        <div class="panel-head-actions">
-          <button type="button" id="btn-reset" class="subtle" disabled>全員モザイクに戻す</button>
-          <button type="button" id="btn-settings-close" class="primary sheet-close-btn">完了</button>
-        </div>
-      </div>
-      <div class="controls">
-        <div class="field sens-field">
-          <div class="field-header">
-            <label for="r-face-sens">顔認識の感度</label>
-            <div class="field-badges">
-              <button type="button" class="mini-reset" id="btn-face-reset" title="顔認識を標準（50）に戻す" disabled>標準</button>
-              <output class="badge" id="o-face-sens" for="r-face-sens">標準 (50)</output>
+      <div class="inspector-body">
+        <!-- セクション1：仕上げ（効果・形状・細かさ・余白） -->
+        <section class="inspector-pane is-active" id="pane-style" role="tabpanel" aria-labelledby="tab-style">
+          <div class="card">
+            <div class="card-head">
+              <h3>保護スタイル</h3>
+            </div>
+            <div class="field">
+              <span class="field-label" id="t-effect">隠し方の種類</span>
+              <div class="seg-control col-3" role="group" aria-labelledby="t-effect">
+                <button type="button" data-effect="mosaic" aria-pressed="true">モザイク</button>
+                <button type="button" data-effect="blur" aria-pressed="false">ぼかし</button>
+                <button type="button" data-effect="fill" aria-pressed="false">塗りつぶし</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="field-label" id="t-shape">枠の形状（顔）</span>
+              <div class="seg-control col-3" role="group" aria-labelledby="t-shape">
+                <button type="button" data-shape="rounded" aria-pressed="true">角丸</button>
+                <button type="button" data-shape="rect" aria-pressed="false">四角</button>
+                <button type="button" data-shape="ellipse" aria-pressed="false">楕円</button>
+              </div>
+              <small>ナンバープレートは四隅が隠れるよう自動で矩形寄りに調整します。</small>
+            </div>
+
+            <!-- モザイク用：細かさスライダー -->
+            <div class="field" id="field-cells">
+              <div class="field-header">
+                <label for="r-cells">モザイクの細かさ</label>
+                <output class="val-badge" id="o-cells" for="r-cells">7分割</output>
+              </div>
+              <input type="range" id="r-cells" min="4" max="12" step="1" value="7">
+              <div class="range-scale" aria-hidden="true"><span>粗く強い</span><span>標準</span><span>細かい</span></div>
+            </div>
+
+            <!-- ぼかし用：強さスライダー -->
+            <div class="field" id="field-blur" hidden>
+              <div class="field-header">
+                <label for="r-blur">ぼかしの強さ</label>
+                <output class="val-badge" id="o-blur" for="r-blur">レベル 6</output>
+              </div>
+              <input type="range" id="r-blur" min="2" max="10" step="1" value="6">
+              <div class="range-scale" aria-hidden="true"><span>自然</span><span>標準</span><span>強め</span></div>
+            </div>
+
+            <!-- 塗りつぶし用：色調セレクタ -->
+            <div class="field" id="field-fill" hidden>
+              <span class="field-label" id="t-fill">塗りつぶしの色調</span>
+              <div class="seg-control col-3" role="group" aria-labelledby="t-fill">
+                <button type="button" data-fill="auto" aria-pressed="true">自動色</button>
+                <button type="button" data-fill="dark" aria-pressed="false">ダーク</button>
+                <button type="button" data-fill="silver" aria-pressed="false">シルバー</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="field-header">
+                <label for="r-margin">隠す範囲の広さ</label>
+                <output class="val-badge" id="o-margin" for="r-margin">×1.6</output>
+              </div>
+              <input type="range" id="r-margin" min="1.2" max="2.2" step="0.1" value="1.6">
+              <div class="range-scale" aria-hidden="true"><span>コンパクト</span><span>標準</span><span>広め</span></div>
             </div>
           </div>
-          <div class="slider-row">
-            <button type="button" class="step-btn" id="btn-face-dec" aria-label="顔認識の感度を5下げる">−</button>
-            <input type="range" id="r-face-sens" min="0" max="100" step="1" value="50">
-            <button type="button" class="step-btn" id="btn-face-inc" aria-label="顔認識の感度を5上げる">＋</button>
-          </div>
-          <div class="range-scale" aria-hidden="true"><span>OFF</span><span>標準</span><span>広め</span></div>
-          <small>左で確実な顔のみ（OFFで無効）／右で小さい顔や横顔も拾います。</small>
-        </div>
-        <div class="field sens-field">
-          <div class="field-header">
-            <label for="r-plate-sens">車のナンバー認識の感度</label>
-            <div class="field-badges">
-              <button type="button" class="mini-reset" id="btn-plate-reset" title="ナンバー認識を標準（50）に戻す" disabled>標準</button>
-              <output class="badge" id="o-plate-sens" for="r-plate-sens">標準 (50)</output>
+        </section>
+
+        <!-- セクション2：自動検出・一括操作 -->
+        <section class="inspector-pane" id="pane-detect" role="tabpanel" aria-labelledby="tab-detect">
+          <div class="card">
+            <div class="card-head">
+              <h3>検出サマリー・一括操作</h3>
+              <output class="count-pill" id="o-total">未読込</output>
+            </div>
+            <div class="stat-grid" aria-live="polite">
+              <div class="stat-box">
+                <span class="stat-label">顔</span>
+                <strong class="stat-val" id="stat-face">0</strong>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">ナンバー</span>
+                <strong class="stat-val" id="stat-plate">0</strong>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">手動枠</span>
+                <strong class="stat-val" id="o-manual">0</strong>
+              </div>
+            </div>
+            <div class="action-grid">
+              <button type="button" id="btn-reset" class="btn-subtle" disabled>すべて隠す</button>
+              <button type="button" id="btn-keep-all" class="btn-subtle" disabled>すべて解除</button>
+              <button type="button" id="btn-clear-manual" class="btn-subtle" disabled>手動全消去</button>
             </div>
           </div>
-          <div class="slider-row">
-            <button type="button" class="step-btn" id="btn-plate-dec" aria-label="ナンバー認識の感度を5下げる">−</button>
-            <input type="range" id="r-plate-sens" min="0" max="100" step="1" value="50">
-            <button type="button" class="step-btn" id="btn-plate-inc" aria-label="ナンバー認識の感度を5上げる">＋</button>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>自動検出の感度</h3>
+              <button type="button" id="btn-redetect" class="btn-link" disabled>再検出</button>
+            </div>
+
+            <div class="field sens-field">
+              <div class="field-header">
+                <label for="r-face-sens">顔認識の感度</label>
+                <div class="field-badges">
+                  <button type="button" class="mini-reset" id="btn-face-reset" title="顔認識を標準（50）に戻す" disabled>標準</button>
+                  <output class="val-badge" id="o-face-sens" for="r-face-sens">標準 (50)</output>
+                </div>
+              </div>
+              <div class="slider-row">
+                <button type="button" class="step-btn" id="btn-face-dec" aria-label="顔認識の感度を5下げる">−</button>
+                <input type="range" id="r-face-sens" min="0" max="100" step="1" value="50">
+                <button type="button" class="step-btn" id="btn-face-inc" aria-label="顔認識の感度を5上げる">＋</button>
+              </div>
+              <div class="range-scale padded" aria-hidden="true"><span>OFF</span><span>標準</span><span>広め</span></div>
+            </div>
+
+            <div class="field sens-field">
+              <div class="field-header">
+                <label for="r-plate-sens">車のナンバー認識感度</label>
+                <div class="field-badges">
+                  <button type="button" class="mini-reset" id="btn-plate-reset" title="ナンバー認識を標準（50）に戻す" disabled>標準</button>
+                  <output class="val-badge" id="o-plate-sens" for="r-plate-sens">標準 (50)</output>
+                </div>
+              </div>
+              <div class="slider-row">
+                <button type="button" class="step-btn" id="btn-plate-dec" aria-label="ナンバー認識の感度を5下げる">−</button>
+                <input type="range" id="r-plate-sens" min="0" max="100" step="1" value="50">
+                <button type="button" class="step-btn" id="btn-plate-inc" aria-label="ナンバー認識の感度を5上げる">＋</button>
+              </div>
+              <div class="range-scale padded" aria-hidden="true"><span>OFF</span><span>標準</span><span>広め</span></div>
+            </div>
+
+            <div class="field">
+              <span class="field-label" id="t-detail">探索の細かさ</span>
+              <div class="seg-control col-2" role="group" aria-labelledby="t-detail">
+                <button type="button" data-detail="standard" aria-pressed="true">標準（高速）</button>
+                <button type="button" data-detail="high" aria-pressed="false">高精度（小さい対象）</button>
+              </div>
+              <small>切り替えると自動で再探索します（手動の切替設定は引き継がれます）。</small>
+            </div>
           </div>
-          <div class="range-scale" aria-hidden="true"><span>OFF</span><span>標準</span><span>広め</span></div>
-          <small>左で誤検出を抑制（OFFで無効）／右で斜めや遠いナンバーも拾います。</small>
-        </div>
-        <div class="field">
-          <span class="field-title" id="t-detail">自動検出の探索範囲</span>
-          <div class="choice-row detail-row" role="group" aria-labelledby="t-detail">
-            <button type="button" data-detail="standard" aria-pressed="true">標準（速い）</button>
-            <button type="button" data-detail="high" aria-pressed="false">高精度（小さい顔・ナンバーも探す）</button>
+
+          <div class="inspector-meta">
+            <p class="meta" id="info"></p>
+            <div class="privacy-note">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/><path d="M9.5 12.2l1.8 1.8 3.6-3.8"/></svg>
+              <span>写真は端末内のみで処理され外部へ送信されません。保存画像から位置情報（EXIF）は自動除去されます。</span>
+            </div>
+            <details class="shortcut-details desktop-only">
+              <summary>キーボードショートカット</summary>
+              <dl class="shortcut-list">
+                <div><dt>1 / 2</dt><dd>タップ切替 / 手動追加</dd></div>
+                <div><dt>3 / B</dt><dd>元画像と比較</dd></div>
+                <div><dt>H</dt><dd>検出枠の表示切替</dd></div>
+                <div><dt>Ctrl+Z / Y</dt><dd>戻す / やり直す</dd></div>
+                <div><dt>Ctrl+S</dt><dd>保存して確認</dd></div>
+                <div><dt>+ / - / 0</dt><dd>拡大 / 縮小 / 全体</dd></div>
+                <div><dt>Space+ドラッグ</dt><dd>画面移動</dd></div>
+                <div><dt>Delete</dt><dd>選択中の手動枠を削除</dd></div>
+              </dl>
+            </details>
+            <p class="ver-line">face-api (SSD MobileNet v1) ＋ ナンバー検出 · MIT · <span id="ver"></span></p>
           </div>
-          <small>切り替えると自動で再探索します（消したモザイクの設定は引き継がれます）。</small>
-          <div class="button-row"><button type="button" id="btn-redetect" class="secondary" disabled>もう一度検出する</button></div>
-        </div>
-        <div class="field">
-          <div class="field-header"><label for="r-cells">モザイクの細かさ</label><output class="badge" id="o-cells" for="r-cells"></output></div>
-          <input type="range" id="r-cells" min="4" max="10" step="1" value="7">
-          <small>左ほど粗く強く隠れ、右ほど細かくなります。</small>
-        </div>
-        <div class="field">
-          <div class="field-header"><label for="r-margin">モザイクの広さ</label><output class="badge" id="o-margin" for="r-margin"></output></div>
-          <input type="range" id="r-margin" min="1.2" max="2.2" step="0.1" value="1.6">
-          <small>右ほど髪や耳・プレート周囲まで広く隠します。</small>
-        </div>
-        <div class="field">
-          <div class="field-header"><span class="field-title" id="t-manual">手動モザイク</span><output class="badge" id="o-manual" aria-live="polite">0件</output></div>
-          <small>自動で見つからなかった顔やナンバーは、「モザイクを手動追加」でドラッグして囲むと隠せます。追加した枠はタップで削除できます。</small>
-          <div class="button-row"><button type="button" id="btn-clear-manual" class="subtle" aria-describedby="t-manual" disabled>手動の枠を全消去</button></div>
-        </div>
-        <p class="meta" id="info"></p>
-        <div class="privacy">写真はこの端末の中だけで処理され、外部へ送信されません。保存される画像に位置情報などの撮影情報（EXIF）は含まれません。</div>
+        </section>
       </div>
     </aside>
   </main>
 
-  <p class="footer">顔検出: face-api（SSD MobileNet v1）＋ナンバー自動検出／ライセンス: MIT／<span id="ver"></span></p>
+  <!-- スマホ専用 下部親指ドック -->
+  <nav class="mobile-dock" id="mobile-dock" aria-label="編集ツール">
+    <p class="dock-hint" id="hint-sp"></p>
+    <div class="dock-row">
+      <button type="button" class="dock-btn" data-tool="toggle" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8.5 12.5l2.5 2.5 4.8-5"/></svg>
+        <span>タップ切替</span>
+      </button>
+      <button type="button" class="dock-btn" data-tool="manual" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="12.5" height="12.5" rx="2" stroke-dasharray="3 2.4"/><path d="M18.5 13v7M15 16.5h7"/></svg>
+        <span>手動追加</span>
+      </button>
+      <button type="button" class="dock-btn" id="btn-dock-style" aria-expanded="false" aria-controls="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><circle cx="16.5" cy="16.5" r="3.5"/></svg>
+        <span>仕上げ</span>
+      </button>
+      <button type="button" class="dock-btn" id="btn-dock-detect" aria-expanded="false" aria-controls="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2.2"/></svg>
+        <span>自動検出</span>
+      </button>
+    </div>
+  </nav>
 </div>
 
+<!-- 仕上がり確認＆書き出しモーダル -->
 <div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="m-title">
   <div class="modal-card">
-    <h2 id="m-title">仕上がりの確認</h2>
-    <div class="modal-img"><img id="m-img" alt="モザイク処理後の写真"></div>
+    <div class="modal-head">
+      <h2 id="m-title">仕上がりの確認と保存</h2>
+      <button type="button" id="m-close-x" class="icon-btn" aria-label="閉じる">✕</button>
+    </div>
+
+    <div class="modal-stage">
+      <img id="m-img" alt="保護処理後の写真">
+      <button type="button" id="m-compare" class="modal-compare-btn" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>元画像と比較</span>
+      </button>
+    </div>
+
     <p class="status" id="m-note"></p>
-    <p class="hint">隠したい顔やナンバーが残っていないか確認してください。拡大するときは「原寸で開く」か、編集画面に戻って確認できます。元の写真は変更されません。</p>
+
+    <div class="export-options">
+      <div class="export-format-row">
+        <span class="field-label" id="t-export-fmt">書き出し形式</span>
+        <div class="seg-control col-3" role="group" aria-labelledby="t-export-fmt">
+          <button type="button" data-format="jpeg-high" aria-pressed="true">JPEG 高画質</button>
+          <button type="button" data-format="jpeg-light" aria-pressed="false">JPEG 軽量</button>
+          <button type="button" data-format="png" aria-pressed="false">PNG 無劣化</button>
+        </div>
+      </div>
+      <p class="export-meta" id="m-meta"></p>
+    </div>
+
+    <p class="modal-hint">隠したい顔やナンバーが残っていないか目視確認してください。元の写真は変更されず、位置情報（EXIF）は自動除去されます。</p>
+
     <div class="modal-actions">
-      <button type="button" id="m-share" class="primary" hidden>共有・写真に保存</button>
-      <button type="button" id="m-download" class="primary">ダウンロード</button>
-      <a id="m-open" class="btn" target="_blank" rel="noopener noreferrer">原寸で開く</a>
-      <button type="button" id="m-close">閉じて編集に戻る</button>
+      <button type="button" id="m-share" class="btn-primary" hidden>共有・写真に保存</button>
+      <button type="button" id="m-download" class="btn-primary">ダウンロード</button>
+      <button type="button" id="m-copy" class="btn-secondary" hidden>画像をコピー</button>
+      <a id="m-open" class="btn-link-box" target="_blank" rel="noopener noreferrer">原寸で開く</a>
+      <button type="button" id="m-close" class="btn-subtle">編集に戻る</button>
     </div>
   </div>
 </div>
 
-<script type="module" src="app.js"></script>
+<script type="module" src="src/app.js"></script>
 <noscript><p class="status error">このアプリの利用には JavaScript が必要です。</p></noscript>
 </body>
 </html>

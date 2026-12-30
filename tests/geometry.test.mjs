@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as g from './geometry.js';
+import * as g from '../src/geometry.js';
 
 test('tilePlan: 全域を覆い、重なりがあり、端を超えない', () => {
   for (const [W, H, T] of [[4032, 3024, 1024], [4032, 3024, 640], [1000, 700, 640], [3000, 500, 1024], [5000, 5000, 640]]) {
@@ -310,4 +310,53 @@ test('findMatchingBoxIndex: 種別一致かつ IoU 最大の要素を返し、�
   assert.equal(g.findMatchingBoxIndex(list, { x: 12, y: 12, w: 98, h: 48, kind: 'plate' }), 1);
   assert.equal(g.findMatchingBoxIndex(list, { x: 10, y: 10, w: 100, h: 100, kind: 'plate' }), 1);
   assert.equal(g.findMatchingBoxIndex(list, { x: 500, y: 500, w: 50, h: 50, kind: 'face' }), -1);
+});
+
+test('hitManualHandle / moveRect / resizeRect: 手動枠の移動・リサイズ・削除ハンドル判定', () => {
+  const box = { x: 100, y: 100, w: 100, h: 80 };
+  const view = { s: 1, tx: 0, ty: 0 };
+  assert.equal(g.hitManualHandle(box, { x: 218, y: 82 }, view), 'delete');
+  assert.equal(g.hitManualHandle(box, { x: 100, y: 100 }, view), 'nw');
+  assert.equal(g.hitManualHandle(box, { x: 200, y: 100 }, view), 'ne');
+  assert.equal(g.hitManualHandle(box, { x: 100, y: 180 }, view), 'sw');
+  assert.equal(g.hitManualHandle(box, { x: 200, y: 180 }, view), 'se');
+  assert.equal(g.hitManualHandle(box, { x: 150, y: 140 }, view), 'move');
+  assert.equal(g.hitManualHandle(box, { x: 400, y: 400 }, view), null);
+
+  assert.deepEqual(g.moveRect(box, 30, -20, 400, 300), { x: 130, y: 80, w: 100, h: 80 });
+  assert.deepEqual(g.moveRect(box, 999, 999, 400, 300), { x: 300, y: 220, w: 100, h: 80 });
+  assert.deepEqual(g.moveRect(box, -999, -999, 400, 300), { x: 0, y: 0, w: 100, h: 80 });
+
+  const resized = g.resizeRect(box, 'se', { x: 260, y: 240 }, 400, 300, 12);
+  assert.deepEqual(resized, { x: 100, y: 100, w: 160, h: 140 });
+  const minClamped = g.resizeRect(box, 'se', { x: 50, y: 50 }, 400, 300, 12);
+  assert.deepEqual(minClamped, { x: 100, y: 100, w: 12, h: 12 });
+});
+
+test('boxBlurRGBA: 3パス分離ボックスブラーが単色を保持しつつ急峻なコントラストを平滑化する', () => {
+  const w = 16, h = 16;
+  const solid = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    solid[i * 4] = 120; solid[i * 4 + 1] = 140; solid[i * 4 + 2] = 160; solid[i * 4 + 3] = 255;
+  }
+  const solidOut = g.boxBlurRGBA(solid, w, h, 3, 3);
+  assert.equal(solidOut[0], 120);
+  assert.equal(solidOut[1], 140);
+  assert.equal(solidOut[2], 160);
+
+  // 左半分=黒(0)、右半分=白(255) のエッジをぼかすと境界が滑らかになる
+  const split = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4;
+      const v = x < 8 ? 0 : 255;
+      split[p] = v; split[p + 1] = v; split[p + 2] = v; split[p + 3] = 255;
+    }
+  }
+  const blurred = g.boxBlurRGBA(split, w, h, 3, 3);
+  const leftEdge = blurred[(8 * w + 7) * 4];
+  const rightEdge = blurred[(8 * w + 8) * 4];
+  assert.ok(leftEdge > 30 && leftEdge < 200, `左境界が平滑化される: ${leftEdge}`);
+  assert.ok(rightEdge > 55 && rightEdge < 225, `右境界が平滑化される: ${rightEdge}`);
+  assert.ok(leftEdge < rightEdge);
 });

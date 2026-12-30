@@ -571,3 +571,117 @@ export function findMatchingBoxIndex(list, target, thr = 0.5) {
   }
   return bestIdx;
 }
+
+/* ---------- 手動枠の移動・リサイズ・ハンドル当たり判定 ---------- */
+/** 選択中の手動枠に対して、画面座標 p がどの操作ハンドル（'delete'|'nw'|'ne'|'sw'|'se'|'move'|null）に当たるかを返す */
+export function hitManualHandle(box, p, view, hitR = 18) {
+  if (!box || !p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+  const x0 = box.x * view.s + view.tx;
+  const y0 = box.y * view.s + view.ty;
+  const x1 = (box.x + box.w) * view.s + view.tx;
+  const y1 = (box.y + box.h) * view.s + view.ty;
+  const dist = (ax, ay) => Math.hypot(p.x - ax, p.y - ay);
+
+  // 4隅のリサイズハンドルと右上外側の削除ボタンを最近傍で判定（誤削除を防止）
+  const delX = x1 + 18, delY = y0 - 18;
+  const targets = [
+    ['nw', x0, y0, hitR],
+    ['ne', x1, y0, hitR],
+    ['sw', x0, y1, hitR],
+    ['se', x1, y1, hitR],
+    ['delete', delX, delY, Math.max(hitR, 18)]
+  ];
+  let bestId = null, bestD = Infinity;
+  for (const [id, cx, cy, maxR] of targets) {
+    const d = dist(cx, cy);
+    if (d <= maxR && d < bestD) { bestD = d; bestId = id; }
+  }
+  if (bestId) return bestId;
+
+  // 枠の内部（小さい枠でも最低 28px 領域は掴める）
+  const padX = Math.max(0, 14 - (x1 - x0) / 2);
+  const padY = Math.max(0, 14 - (y1 - y0) / 2);
+  if (p.x >= x0 - padX && p.x <= x1 + padX && p.y >= y0 - padY && p.y <= y1 + padY) return 'move';
+  return null;
+}
+
+/** 矩形を (dx, dy) だけ画像内に収めて平行移動（整数） */
+export function moveRect(box, dx, dy, W, H) {
+  if (!box || ![dx, dy, W, H].every(Number.isFinite) || W <= 0 || H <= 0) return null;
+  const w = clamp(Math.round(box.w), 1, W);
+  const h = clamp(Math.round(box.h), 1, H);
+  const x = clamp(Math.round(box.x + dx), 0, Math.max(0, W - w));
+  const y = clamp(Math.round(box.y + dy), 0, Math.max(0, H - h));
+  return { x, y, w, h };
+}
+
+/** 矩形の指定コーナー ('nw'|'ne'|'sw'|'se') を pt へドラッグした結果を正規化して返す */
+export function resizeRect(box, corner, pt, W, H, minSize = 12) {
+  if (!box || !pt || ![pt.x, pt.y, W, H].every(Number.isFinite) || W <= 0 || H <= 0) return null;
+  const bx0 = box.x, by0 = box.y, bx1 = box.x + box.w, by1 = box.y + box.h;
+  const px = clamp(pt.x, 0, W), py = clamp(pt.y, 0, H);
+  let x0 = bx0, y0 = by0, x1 = bx1, y1 = by1;
+  if (corner === 'nw' || corner === 'sw') x0 = Math.min(px, bx1 - minSize);
+  if (corner === 'ne' || corner === 'se') x1 = Math.max(px, bx0 + minSize);
+  if (corner === 'nw' || corner === 'ne') y0 = Math.min(py, by1 - minSize);
+  if (corner === 'sw' || corner === 'se') y1 = Math.max(py, by0 + minSize);
+  return clipRect(x0, y0, x1 - x0, y1 - y0, W, H);
+}
+
+/** 3パス分離ボックスブラー（純粋計算・ガウスぼかし近似。クロスブラウザで完全に同一結果を保証） */
+export function boxBlurRGBA(src, w, h, radius, passes = 3) {
+  if (!src || w <= 0 || h <= 0 || radius <= 0) return new Uint8ClampedArray(src || 0);
+  const r = clamp(Math.round(radius), 1, Math.max(1, Math.min(w, h) - 1));
+  const len = w * h * 4;
+  let cur = new Uint8ClampedArray(src);
+  let tmp = new Uint8ClampedArray(len);
+  const win = r * 2 + 1;
+
+  for (let pass = 0; pass < passes; pass++) {
+    // 水平パス
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      let sr = 0, sg = 0, sb = 0, sa = 0;
+      for (let i = -r; i <= r; i++) {
+        const p = (row + clamp(i, 0, w - 1)) * 4;
+        sr += cur[p]; sg += cur[p + 1]; sb += cur[p + 2]; sa += cur[p + 3];
+      }
+      for (let x = 0; x < w; x++) {
+        const dst = (row + x) * 4;
+        tmp[dst] = Math.round(sr / win);
+        tmp[dst + 1] = Math.round(sg / win);
+        tmp[dst + 2] = Math.round(sb / win);
+        tmp[dst + 3] = Math.round(sa / win);
+        const addP = (row + clamp(x + r + 1, 0, w - 1)) * 4;
+        const subP = (row + clamp(x - r, 0, w - 1)) * 4;
+        sr += cur[addP] - cur[subP];
+        sg += cur[addP + 1] - cur[subP + 1];
+        sb += cur[addP + 2] - cur[subP + 2];
+        sa += cur[addP + 3] - cur[subP + 3];
+      }
+    }
+    // 垂直パス
+    for (let x = 0; x < w; x++) {
+      let sr = 0, sg = 0, sb = 0, sa = 0;
+      for (let i = -r; i <= r; i++) {
+        const p = (clamp(i, 0, h - 1) * w + x) * 4;
+        sr += tmp[p]; sg += tmp[p + 1]; sb += tmp[p + 2]; sa += tmp[p + 3];
+      }
+      for (let y = 0; y < h; y++) {
+        const dst = (y * w + x) * 4;
+        cur[dst] = Math.round(sr / win);
+        cur[dst + 1] = Math.round(sg / win);
+        cur[dst + 2] = Math.round(sb / win);
+        cur[dst + 3] = Math.round(sa / win);
+        const addP = (clamp(y + r + 1, 0, h - 1) * w + x) * 4;
+        const subP = (clamp(y - r, 0, h - 1) * w + x) * 4;
+        sr += tmp[addP] - tmp[subP];
+        sg += tmp[addP + 1] - tmp[subP + 1];
+        sb += tmp[addP + 2] - tmp[subP + 2];
+        sa += tmp[addP + 3] - tmp[subP + 3];
+      }
+    }
+  }
+  return cur;
+}
+

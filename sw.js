@@ -1,7 +1,28 @@
 // オフライン対応用 Service Worker。ファイルを更新したら VERSION を上げる。
-const VERSION = 'fm-1.4.0';
-const CORE = ['./', 'index.html', 'style.css', 'app.css', 'app.js', 'geometry.js', 'imageinfo.js', 'integrity.js', 'guard.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
-const HEAVY = ['face-api.js', 'ssd_mobilenetv1_model-weights_manifest.json', 'ssd_mobilenetv1_model.bin'];
+const VERSION = 'fm-2.0.0';
+const CORE = [
+  './',
+  'index.html',
+  'styles/tokens.css',
+  'styles/base.css',
+  'styles/studio.css',
+  'src/app.js',
+  'src/geometry.js',
+  'src/mosaic.js',
+  'src/imageinfo.js',
+  'src/integrity.js',
+  'src/guard.js',
+  'manifest.webmanifest',
+  'assets/icons/icon.svg',
+  'assets/icons/icon-192.png',
+  'assets/icons/icon-512.png',
+  'assets/icons/apple-touch-icon.png'
+];
+const HEAVY = [
+  'vendor/face-api/face-api.js',
+  'vendor/face-api/models/ssd_mobilenetv1_model-weights_manifest.json',
+  'vendor/face-api/models/ssd_mobilenetv1_model.bin'
+];
 const isHeavy = (url) => HEAVY.some((f) => url.endsWith('/' + f));
 
 self.addEventListener('install', (e) => {

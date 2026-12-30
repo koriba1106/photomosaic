@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sniffImage } from './imageinfo.js';
+import { sniffImage } from '../src/imageinfo.js';
 
 const bytes = (...a) => Uint8Array.from(a.flat(Infinity));
 const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];

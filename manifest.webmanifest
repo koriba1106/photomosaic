@@ -1,17 +1,17 @@
 {
   "name": "写り込み顔モザイク",
   "short_name": "顔モザイク",
-  "description": "残したい範囲以外に写り込んだ顔を自動でモザイクにする、端末内で完結する写真ツール",
+  "description": "写り込んだ顔や車のナンバーを端末内で自動検出し、モザイク・ぼかし・塗りつぶしで保護できる写真編集ツール",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#fdfaf9",
-  "theme_color": "#b85652",
+  "background_color": "#dfe3e8",
+  "theme_color": "#e5e9ee",
   "lang": "ja",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

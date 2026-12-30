@@ -1,0 +1,77 @@
+/* =====================================================================
+   tokens.css — シルバーグレー基調・写真編集スタジオ デザイントークン
+   - 色被りのない無彩色シルバー〜スレートグレーで写真の正しい色評価を妨げない
+   - 1px の緻密なヘアライン境界と微細なハイライトで光学機器・現像ソフトの信頼感を表現
+   ===================================================================== */
+:root {
+  /* シルバーグレー サーフェス階層 */
+  --bg-app: #dfe3e8;
+  --bg-bar: #ebeef2;
+  --bg-bar-top: #f3f5f8;
+  --bg-bar-bot: #e3e7ed;
+  --bg-panel: #f1f3f6;
+  --bg-card: #ffffff;
+  --bg-control: #e8ecf1;
+  --bg-control-hover: #dde2e9;
+  --bg-recessed: #d8dde5;
+
+  /* フォトキャンバス用ニュートラルマット（色被りゼロ） */
+  --stage-empty: #d9dee5;
+  --stage-dot: rgba(31, 41, 55, 0.08);
+  --stage-mat: #2c3037;
+  --stage-mat-grid: #32373f;
+
+  /* 境界・ヘアライン・スペキュラ */
+  --border: #c8cfd8;
+  --border-subtle: #dadfe6;
+  --border-strong: #adb6c4;
+  --specular: rgba(255, 255, 255, 0.85);
+
+  /* タイポグラフィ・インク */
+  --ink: #1a2028;
+  --ink-secondary: #434d5b;
+  --ink-muted: #657182;
+
+  /* アクセント（信頼のスタジオコバルト & グラファイト） */
+  --accent: #2256a4;
+  --accent-hover: #1a4587;
+  --accent-soft: #e6eef9;
+  --accent-ring: rgba(34, 86, 164, 0.35);
+  --studio-active: #272e38;
+  --studio-active-hover: #1b2028;
+
+  /* 検出オーバーレイ・状態色 */
+  --mosaic: #e11d48;
+  --mosaic-soft: rgba(225, 29, 72, 0.16);
+  --keep: #15803d;
+  --keep-soft: rgba(21, 128, 61, 0.16);
+  --warn: #9a5406;
+  --warn-bg: #fef5e7;
+  --warn-border: #edd0a3;
+  --danger: #b91c1c;
+  --danger-bg: #feecec;
+  --danger-border: #f2bcbc;
+
+  /* HUD・オーバーレイ（スモークドスタジオガラス） */
+  --hud-bg: rgba(24, 28, 34, 0.86);
+  --hud-bg-strong: rgba(20, 24, 30, 0.94);
+  --hud-border: rgba(255, 255, 255, 0.14);
+  --backdrop: rgba(19, 23, 29, 0.56);
+
+  /* エレベーション・角丸・寸法 */
+  --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.06);
+  --shadow-sm: 0 2px 8px rgba(17, 24, 39, 0.08);
+  --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.14);
+  --shadow-hud: 0 4px 16px rgba(0, 0, 0, 0.32);
+
+  --r-sm: 7px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --r-pill: 999px;
+
+  --topbar-h: 52px;
+  --inspector-w: 332px;
+  --font-sans: system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

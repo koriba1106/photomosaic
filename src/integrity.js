@@ -1,11 +1,16 @@
 // 同梱ファイルの完全性検証。破損（途中切れ・古いキャッシュ）や差し替えを検知して、壊れた検出モデルで動かさない。
-// ファイルを更新したら、下のハッシュも更新する（security.test.mjs が一致を検査する）。
+// ファイルを更新したら、下のハッシュも更新する（tests/security.test.mjs が一致を検査する）。
+export const FACE_API_SCRIPT = 'vendor/face-api/face-api.js';
+export const FACE_API_MODEL_DIR = 'vendor/face-api/models';
+export const FACE_MODEL_MANIFEST = 'vendor/face-api/models/ssd_mobilenetv1_model-weights_manifest.json';
+export const FACE_MODEL_WEIGHTS = 'vendor/face-api/models/ssd_mobilenetv1_model.bin';
+
 export const SCRIPT_SRI = {
-  'face-api.js': 'sha384-M5nePoB6/w/a9JhtegEibSLGiJy/+QMZZMfvcxjWVCQW/HPwrQ7i21V/Px/8AyVA'
+  [FACE_API_SCRIPT]: 'sha384-M5nePoB6/w/a9JhtegEibSLGiJy/+QMZZMfvcxjWVCQW/HPwrQ7i21V/Px/8AyVA'
 };
 export const ASSET_SHA256 = {
-  'ssd_mobilenetv1_model.bin': '2835640602d53718aa6ae9a42896327eaa21beefed056c218d32ca7d79e1e2f8',
-  'ssd_mobilenetv1_model-weights_manifest.json': '888f744dffbc84f5f060d1f8427d9742341943a2dfaaf9205d10029b7e7a2955'
+  [FACE_MODEL_WEIGHTS]: '2835640602d53718aa6ae9a42896327eaa21beefed056c218d32ca7d79e1e2f8',
+  [FACE_MODEL_MANIFEST]: '888f744dffbc84f5f060d1f8427d9742341943a2dfaaf9205d10029b7e7a2955'
 };
 
 export class IntegrityError extends Error {
